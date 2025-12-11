@@ -24,6 +24,7 @@ Thumbs.db
 # Temporary files
 *.tmp
 *.temp
+github-setup-guide.md
 
 # ComfyUI folder (if generated in the same directory)
 ComfyUI/
