@@ -1,0 +1,29 @@
+# Environment variables (contains API tokens)
+.env
+
+# Generated output files (user-specific)
+output_manifest.txt
+output_packages.txt
+output_custom-nodes.txt
+
+# Backup files
+backup*/
+*.bak
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Editor files
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Temporary files
+*.tmp
+*.temp
+
+# ComfyUI folder (if generated in the same directory)
+ComfyUI/
