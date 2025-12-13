@@ -751,12 +751,12 @@ else
     PYTORCH_TAG=$(grep -E '^torch==' "$TEMP_LOCK" | head -n 1 | awk -F'+' '{print $2}')
     
     if [ -n "$PYTORCH_TAG" ]; then
-        # Prepend the extra-index-url for PyTorch CUDA packages
-        echo "--extra-index-url https://download.pytorch.org/whl/$PYTORCH_TAG" > "$LOCK_PATH"
+        # Add the PyTorch CUDA index URL as a comment for reference only (not used by pip/uv)
+        echo "# Reference: --extra-index-url https://download.pytorch.org/whl/$PYTORCH_TAG" > "$LOCK_PATH"
         # Exclude onnxruntime and onnxruntime-gpu from lock file (installed separately)
         # onnxruntime-gpu requires special index; onnxruntime conflicts with onnxruntime-gpu
         grep -v -E '^onnxruntime(-gpu)?==' "$TEMP_LOCK" >> "$LOCK_PATH"
-        echo "Successfully generated lock file with PyTorch index URL ($PYTORCH_TAG): $(pwd)/$LOCK_FILE"
+        echo "Successfully generated lock file. PyTorch CUDA index URL is included as a comment for reference: $(pwd)/$LOCK_FILE"
     else
         # No CUDA tag found, exclude onnxruntime packages and use freeze output
         grep -v -E '^onnxruntime(-gpu)?==' "$TEMP_LOCK" > "$LOCK_PATH"

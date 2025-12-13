@@ -292,22 +292,125 @@ if [ "$VENV_TYPE" = "pip" ]; then
     pip install --upgrade pip
 fi
 
-# --- 3. Install All Python Dependencies from Lock File ---
+
+# --- 3. Multi-step Python Dependency Installation ---
 echo ""
-echo "--- 3. Installing All Python Dependencies from Lock File ---"
-echo "The lock file contains --extra-index-url for PyTorch/CUDA packages."
+echo "--- 3. Multi-step Python Dependency Installation ---"
 
-if [ "$VENV_TYPE" = "uv" ]; then
-    uv pip install -r "$SCRIPT_DIR/$LOCK_FILE" --index-strategy unsafe-best-match
-else
-    pip install -r "$SCRIPT_DIR/$LOCK_FILE"
-fi
-
-if [ $? -ne 0 ]; then
-    echo "ERROR: Failed to install dependencies from lock file."
+# Read and parse the lock file
+LOCK_FILE_PATH="$SCRIPT_DIR/$LOCK_FILE"
+if [ ! -f "$LOCK_FILE_PATH" ]; then
+    echo "ERROR: Lock file not found: $LOCK_FILE_PATH"
     exit 1
 fi
-echo "Main Python dependencies installed."
+
+# Remove any --extra-index-url lines (should not be present, but just in case)
+LOCK_CONTENTS=$(grep -v '^--extra-index-url' "$LOCK_FILE_PATH")
+
+# Helper: extract version for a package from lock file
+get_pkg_version() {
+    local pkg="$1"
+    echo "$LOCK_CONTENTS" | grep -E "^$pkg==" | head -n1 | cut -d'=' -f3
+}
+
+# Helper: extract full spec for a package from lock file
+get_pkg_spec() {
+    local pkg="$1"
+    echo "$LOCK_CONTENTS" | grep -E "^$pkg==|^$pkg==|^$pkg==|^$pkg==" | head -n1
+}
+
+# 1. Install CUDA packages first (torch, torchvision, torchaudio, xformers)
+CUDA_PKGS=(torch torchvision torchaudio xformers)
+CUDA_INSTALL_LIST=()
+CUDA_TAG=""
+for pkg in "${CUDA_PKGS[@]}"; do
+    spec=$(echo "$LOCK_CONTENTS" | grep -E "^$pkg==")
+    if [ -n "$spec" ]; then
+        CUDA_INSTALL_LIST+=("$spec")
+        # Try to extract CUDA tag from torch (e.g., torch==2.9.1+cu130)
+        if [ "$pkg" = "torch" ]; then
+            CUDA_TAG=$(echo "$spec" | awk -F'\+' '{print $2}')
+        fi
+    fi
+done
+
+if [ -n "$CUDA_TAG" ]; then
+    CUDA_INDEX_URL="https://download.pytorch.org/whl/$CUDA_TAG"
+    echo "Installing CUDA packages with index: $CUDA_INDEX_URL"
+    echo "Installing torch, torchvision, torchaudio, and xformers from that index."
+    if [ "${#CUDA_INSTALL_LIST[@]}" -gt 0 ]; then
+        if [ "$VENV_TYPE" = "uv" ]; then
+            uv pip install --extra-index-url "$CUDA_INDEX_URL" "${CUDA_INSTALL_LIST[@]}"
+        else
+            pip install --extra-index-url "$CUDA_INDEX_URL" "${CUDA_INSTALL_LIST[@]}"
+        fi
+        if [ $? -ne 0 ]; then
+            echo "ERROR: Failed to install CUDA packages."
+            exit 1
+        fi
+    fi
+else
+    echo "No CUDA tag found in torch version. Skipping CUDA index URL."
+    if [ "${#CUDA_INSTALL_LIST[@]}" -gt 0 ]; then
+        if [ "$VENV_TYPE" = "uv" ]; then
+            uv pip install "${CUDA_INSTALL_LIST[@]}"
+        else
+            pip install "${CUDA_INSTALL_LIST[@]}"
+        fi
+        if [ $? -ne 0 ]; then
+            echo "ERROR: Failed to install CUDA packages."
+            exit 1
+        fi
+    fi
+fi
+
+
+# 2. Install git+ packages (preserve full line as single argument)
+mapfile -t GIT_PKGS < <(echo "$LOCK_CONTENTS" | grep -E ' @ git\+' || true)
+if [ "${#GIT_PKGS[@]}" -gt 0 ]; then
+    echo "Installing git+ packages..."
+    if [ "$VENV_TYPE" = "uv" ]; then
+        uv pip install "${GIT_PKGS[@]}"
+    else
+        pip install "${GIT_PKGS[@]}"
+    fi
+    if [ $? -ne 0 ]; then
+        echo "ERROR: Failed to install git+ packages."
+        exit 1
+    fi
+fi
+
+# 3. Install file:// (local wheel) packages (preserve full line as single argument)
+mapfile -t LOCAL_PKGS < <(echo "$LOCK_CONTENTS" | grep -E ' @ file://' || true)
+if [ "${#LOCAL_PKGS[@]}" -gt 0 ]; then
+    echo "Installing local wheel packages..."
+    if [ "$VENV_TYPE" = "uv" ]; then
+        uv pip install "${LOCAL_PKGS[@]}"
+    else
+        pip install "${LOCAL_PKGS[@]}"
+    fi
+    if [ $? -ne 0 ]; then
+        echo "ERROR: Failed to install local wheel packages."
+        exit 1
+    fi
+fi
+
+# 4. Install the rest (excluding above)
+REST_PKGS=($(echo "$LOCK_CONTENTS" | grep -v -E ' @ git\+| @ file://|^torch==|^torchvision==|^torchaudio==|^xformers==' || true))
+if [ "${#REST_PKGS[@]}" -gt 0 ]; then
+    echo "Installing remaining PyPI packages..."
+    if [ "$VENV_TYPE" = "uv" ]; then
+        uv pip install "${REST_PKGS[@]}"
+    else
+        pip install "${REST_PKGS[@]}"
+    fi
+    if [ $? -ne 0 ]; then
+        echo "ERROR: Failed to install remaining PyPI packages."
+        exit 1
+    fi
+fi
+
+echo "All Python dependencies installed."
 
 # --- 4. Install ONNX Runtime GPU ---
 # Remove onnxruntime (CPU) if it was installed - conflicts with onnxruntime-gpu
