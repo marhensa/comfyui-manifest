@@ -73,9 +73,13 @@ The script will:
 1. Ask for installation location
 2. Clone ComfyUI at the specified commit
 3. Create a virtual environment (uv or pip, based on manifest or user choice)
-4. Install all Python packages from lock file
+4. Install Python packages in multiple steps:
+  - Install torch, torchvision, torchaudio, and xformers first with the correct CUDA index (if needed)
+  - Install git-based packages
+  - Install local wheel packages
+  - Install all remaining packages from PyPI
 5. Clone all custom nodes at their pinned commits
-6. Optionally install ONNX Runtime GPU
+6. Optionally install ONNX Runtime GPU with interactive CUDA version/index selection
 
 ## Output Files
 
@@ -88,7 +92,7 @@ Human-readable manifest containing:
 
 ### output_packages.txt
 A pip/uv compatible lock file with:
-- PyTorch CUDA index URL (auto-detected)
+- PyTorch CUDA index URL included as a comment for reference (auto-detected)
 - All Python packages with exact versions
 - Excludes onnxruntime packages (handled separately due to special index requirements)
 
