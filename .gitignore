@@ -5,6 +5,7 @@
 output_manifest.txt
 output_packages.txt
 output_custom-nodes.txt
+*.log
 
 # Backup files
 backup*/
@@ -25,6 +26,7 @@ Thumbs.db
 *.tmp
 *.temp
 github-setup-guide.md
+FUTURE_IDEAS.md
 
 # ComfyUI folder (if generated in the same directory)
 ComfyUI/

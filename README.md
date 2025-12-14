@@ -6,11 +6,12 @@ A reproducibility toolkit for ComfyUI installations. Snapshot your entire ComfyU
 
 - **Snapshot your setup** - Capture exact commit hashes of ComfyUI core and all custom nodes
 - **Pin Python packages** - Generate a lock file of all installed packages with versions
+- **Nightly detection** - Auto-detect nightly vs stable for PyTorch and ONNX Runtime
 - **Multiple pinning modes**:
   - Pin to current commits (exact state capture)
   - Pin by date (find commits from a specific point in time)
 - **Works with any git source** - GitHub, Codeberg, GitLab, self-hosted, etc.
-- **Handle special packages** - ONNX Runtime GPU with CUDA version detection
+- **Resilient installation** - Fallback to installed packages if versions unavailable
 - **Interactive prompts** - User-friendly setup with sensible defaults
 
 ## Prerequisites
@@ -49,11 +50,12 @@ Run from your ComfyUI parent directory or specify the path when prompted:
 ```
 
 The script will:
-1. Ask for pinning mode (current commits or date-based)
-2. Detect or prompt for custom nodes source
-3. Generate `output_manifest.txt` with all commit hashes
-4. Generate `output_packages.txt` with Python package versions
-5. Optionally save detected custom nodes to `output_custom-nodes.txt`
+1. Run environment health check (`uv pip check` / `pip check`)
+2. Ask for pinning mode (current commits or date-based)
+3. Detect or prompt for custom nodes source
+4. Generate `output_manifest.txt` with all commit hashes and CUDA configuration
+5. Generate `output_packages.txt` with Python package versions
+6. Optionally save detected custom nodes to `output_custom-nodes.txt`
 
 **Pinning Options:**
 - **Option 1**: Pin to current commits - captures exact state of your installation
@@ -66,35 +68,50 @@ The script will:
 On a new machine or fresh environment:
 
 ```bash
-./rebuild.sh
+./rebuild.sh [OPTIONS]
 ```
+
+**Options:**
+- `--dry-run` - Show what would be installed without making changes
+- `--log [FILE]` - Write log to FILE (default: rebuild.log)
+- `--parallel [N]` - Clone custom nodes in parallel with N workers (default: 4)
+- `--help` - Show usage information
 
 The script will:
 1. Ask for installation location
 2. Clone ComfyUI at the specified commit
 3. Create a virtual environment (uv or pip, based on manifest or user choice)
-4. Install Python packages in multiple steps:
-  - Install torch, torchvision, torchaudio, and xformers first with the correct CUDA index (if needed)
-  - Install git-based packages
-  - Install local wheel packages
-  - Install all remaining packages from PyPI
+4. Install Python packages with resilient error handling:
+   - Install PyTorch stack with correct index URL and `--pre` flag for nightly
+   - Install git-based packages (one by one with fallback if source unavailable)
+   - Install local wheel packages (prompts for alternative URL/path if file missing)
+   - Install remaining packages (bulk first, per-package fallback on failure)
 5. Clone all custom nodes at their pinned commits
-6. Optionally install ONNX Runtime GPU with interactive CUDA version/index selection
+6. Install ONNX Runtime GPU with smart source detection:
+   - Nightly: Uses manifest index URL
+   - Stable: Uses PyPI
+   - Option to enter custom index URL if needed
+7. Run post-rebuild verification (`uv pip check`)
+8. Cleanup partial installation on failure (optional)
 
 ## Output Files
 
 ### output_manifest.txt
 Human-readable manifest containing:
 - Python version
+- CUDA version and PyTorch index URL (with nightly detection)
+- `PYTORCH_IS_NIGHTLY` flag for nightly builds
 - ComfyUI core repo URL and commit hash
 - All custom nodes with their repo URLs and commit hashes
-- ONNX Runtime GPU version (if installed)
+- ONNX Runtime GPU version and index URL (nightly index or `pypi`)
 
 ### output_packages.txt
-A pip/uv compatible lock file with:
-- PyTorch CUDA index URL included as a comment for reference (auto-detected)
+A clean pip/uv compatible lock file with:
 - All Python packages with exact versions
 - Excludes onnxruntime packages (handled separately due to special index requirements)
+
+### rebuild.log
+Full log of the rebuild process (created during rebuild).
 
 ## Configuration
 
@@ -159,10 +176,16 @@ cd /path/to/comfyui-manifest
 
 ## Notes
 
+- **Nightly detection**: Both PyTorch and ONNX Runtime automatically detect nightly (`.dev`) vs stable versions and store the correct index URL
+- **Resilient installation**: If a package version is unavailable, the script checks if it's already installed and continues with a warning
 - When using `uv`, the rebuild script uses `--index-strategy unsafe-best-match` to handle mixed package indexes (PyPI + PyTorch CUDA)
-- ONNX Runtime GPU requires special handling due to CUDA version-specific index URLs
+- ONNX Runtime GPU offers custom URL option if the manifest URL becomes invalid
 - Date-based pinning uses local git history first, falls back to GitHub API for non-installed nodes
 - The virtual environment type (uv/pip) is recorded in the manifest and used during rebuild
+
+## Version
+1.0.0 - Initial release
+1.1.0 - This version (is not backward compatible with 1.0.0)
 
 ## License
 

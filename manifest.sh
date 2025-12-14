@@ -103,8 +103,7 @@ MANIFEST_PATH="./$MANIFEST_FILE"
 LOCK_PATH="./$LOCK_FILE"
 
 # ONNX Runtime GPU configuration
-# Note: The actual index URL will be selected interactively during rebuild based on CUDA version
-ONNXRUNTIME_GPU_INDEX_URL="special-index-required"
+# Note: The actual index URL is now auto-detected based on CUDA version during manifest generation
 
 # Pinning mode flag (set by prompt_pinning_date)
 USE_CURRENT_COMMITS=false
@@ -618,6 +617,39 @@ fi
 source "$VENV_PATH/bin/activate"
 echo "Activated virtual environment: $VENV_PATH (type: $VENV_TYPE)"
 
+# --- Pre-manifest Health Check ---
+echo ""
+echo "--- Running Environment Health Check ---"
+if [ "$VENV_TYPE" = "uv" ]; then
+    PIP_CHECK_OUTPUT=$(uv pip check 2>&1)
+    PIP_CHECK_STATUS=$?
+else
+    PIP_CHECK_OUTPUT=$(pip check 2>&1)
+    PIP_CHECK_STATUS=$?
+fi
+
+if [ $PIP_CHECK_STATUS -ne 0 ]; then
+    echo ""
+    echo "============================================="
+    echo "WARNING: Dependency issues detected!"
+    echo "============================================="
+    echo "$PIP_CHECK_OUTPUT"
+    echo "============================================="
+    echo ""
+    echo "Your environment has unresolved dependency conflicts."
+    echo "The manifest will still be created, but rebuilding may have issues."
+    echo ""
+    read -p "Continue anyway? [Y/n]: " health_choice
+    if [[ "$health_choice" =~ ^[Nn]$ ]]; then
+        echo "Aborting. Please fix dependency issues first."
+        deactivate
+        exit 1
+    fi
+    echo "Continuing with manifest generation..."
+else
+    echo "Environment health check passed. No dependency issues found."
+fi
+
 # --- 2. Select Pinning Date ---
 echo ""
 prompt_pinning_date
@@ -737,31 +769,82 @@ if [ $FREEZE_STATUS -ne 0 ]; then
     echo "ERROR: Failed to run 'pip freeze'."
     rm -f "$TEMP_LOCK"
 else
-    # Extract and record onnxruntime-gpu version separately (requires special index URL)
+    # Extract CUDA tag from torch version (e.g., cu130 from torch==2.9.1+cu130)
+    PYTORCH_TAG=$(grep -E '^torch==' "$TEMP_LOCK" | head -n 1 | awk -F'+' '{print $2}')
+    TORCH_VERSION=$(grep -E '^torch==' "$TEMP_LOCK" | head -n 1)
+    
+    if [ -n "$PYTORCH_TAG" ]; then
+        # Detect if it's a nightly/dev version or stable
+        if [[ "$TORCH_VERSION" =~ \.dev ]]; then
+            # Nightly version - use nightly URL
+            PYTORCH_INDEX_URL="https://download.pytorch.org/whl/nightly/$PYTORCH_TAG"
+            PYTORCH_IS_NIGHTLY="true"
+            echo "Detected nightly PyTorch version"
+        else
+            # Stable version
+            PYTORCH_INDEX_URL="https://download.pytorch.org/whl/$PYTORCH_TAG"
+            PYTORCH_IS_NIGHTLY="false"
+        fi
+        
+        echo "CUDA_VERSION: $PYTORCH_TAG" >> "$MANIFEST_PATH"
+        echo "PYTORCH_INDEX_URL: $PYTORCH_INDEX_URL" >> "$MANIFEST_PATH"
+        echo "PYTORCH_IS_NIGHTLY: $PYTORCH_IS_NIGHTLY" >> "$MANIFEST_PATH"
+        echo "Captured CUDA version: $PYTORCH_TAG"
+        echo "Captured PyTorch index URL: $PYTORCH_INDEX_URL"
+        echo "PyTorch is nightly: $PYTORCH_IS_NIGHTLY"
+    else
+        echo "CUDA_VERSION: none" >> "$MANIFEST_PATH"
+        echo "PYTORCH_INDEX_URL: none" >> "$MANIFEST_PATH"
+        echo "PYTORCH_IS_NIGHTLY: false" >> "$MANIFEST_PATH"
+        echo "No CUDA tag detected in torch version."
+    fi
+    
+    # Extract and record onnxruntime-gpu version and detect proper index URL
     ONNXRUNTIME_GPU_VERSION=$(grep -E '^onnxruntime-gpu==' "$TEMP_LOCK" | head -n 1)
     if [ -n "$ONNXRUNTIME_GPU_VERSION" ]; then
         echo "ONNXRUNTIME_GPU: $ONNXRUNTIME_GPU_VERSION" >> "$MANIFEST_PATH"
-        echo "ONNXRUNTIME_GPU_INDEX_URL: $ONNXRUNTIME_GPU_INDEX_URL" >> "$MANIFEST_PATH"
-        echo "Captured onnxruntime-gpu version: $ONNXRUNTIME_GPU_VERSION (will use special index)"
+        
+        # Detect if it's a nightly/dev version or stable from PyPI
+        if [[ "$ONNXRUNTIME_GPU_VERSION" =~ \.dev ]]; then
+            # Nightly version - detect appropriate index URL based on CUDA version
+            echo "Detected nightly/dev version of onnxruntime-gpu"
+            if [ -n "$PYTORCH_TAG" ]; then
+                CUDA_MAJOR=$(echo "$PYTORCH_TAG" | sed 's/cu//' | cut -c1-2)
+                case "$CUDA_MAJOR" in
+                    11)
+                        DETECTED_ONNX_INDEX="https://aiinfra.pkgs.visualstudio.com/PublicPackages/_packaging/onnxruntime-cuda-11/pypi/simple/"
+                        ;;
+                    12)
+                        DETECTED_ONNX_INDEX="https://aiinfra.pkgs.visualstudio.com/PublicPackages/_packaging/ORT-Nightly/pypi/simple/"
+                        ;;
+                    13)
+                        DETECTED_ONNX_INDEX="https://aiinfra.pkgs.visualstudio.com/PublicPackages/_packaging/ort-cuda-13-nightly/pypi/simple/"
+                        ;;
+                    *)
+                        DETECTED_ONNX_INDEX="unknown-cuda-version"
+                        ;;
+                esac
+            else
+                DETECTED_ONNX_INDEX="unknown-no-cuda"
+            fi
+        else
+            # Stable version - installed from PyPI
+            echo "Detected stable version of onnxruntime-gpu (from PyPI)"
+            DETECTED_ONNX_INDEX="pypi"
+        fi
+        
+        echo "ONNXRUNTIME_GPU_INDEX_URL: $DETECTED_ONNX_INDEX" >> "$MANIFEST_PATH"
+        echo "Captured onnxruntime-gpu version: $ONNXRUNTIME_GPU_VERSION"
+        echo "Detected ONNX Runtime index: $DETECTED_ONNX_INDEX"
     fi
     
     echo "PYTHON_PACKAGES_LOCK_FILE: $LOCK_FILE" >> "$MANIFEST_PATH"
     
-    # Extract CUDA tag from torch version (e.g., cu130 from torch==2.9.1+cu130)
-    PYTORCH_TAG=$(grep -E '^torch==' "$TEMP_LOCK" | head -n 1 | awk -F'+' '{print $2}')
+    # Generate lock file WITHOUT the comment (clean package list only)
+    # Exclude onnxruntime and onnxruntime-gpu from lock file (installed separately)
+    grep -v -E '^onnxruntime(-gpu)?==' "$TEMP_LOCK" > "$LOCK_PATH"
+    echo "Successfully generated lock file: $(pwd)/$LOCK_FILE"
     
-    if [ -n "$PYTORCH_TAG" ]; then
-        # Add the PyTorch CUDA index URL as a comment for reference only (not used by pip/uv)
-        echo "# Reference: --extra-index-url https://download.pytorch.org/whl/$PYTORCH_TAG" > "$LOCK_PATH"
-        # Exclude onnxruntime and onnxruntime-gpu from lock file (installed separately)
-        # onnxruntime-gpu requires special index; onnxruntime conflicts with onnxruntime-gpu
-        grep -v -E '^onnxruntime(-gpu)?==' "$TEMP_LOCK" >> "$LOCK_PATH"
-        echo "Successfully generated lock file. PyTorch CUDA index URL is included as a comment for reference: $(pwd)/$LOCK_FILE"
-    else
-        # No CUDA tag found, exclude onnxruntime packages and use freeze output
-        grep -v -E '^onnxruntime(-gpu)?==' "$TEMP_LOCK" > "$LOCK_PATH"
-        echo "Successfully generated lock file (no CUDA tag detected): $(pwd)/$LOCK_FILE"
-    fi
     rm -f "$TEMP_LOCK" 2>/dev/null
 fi
 
