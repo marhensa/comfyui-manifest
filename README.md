@@ -185,6 +185,7 @@ cd /path/to/comfyui-manifest
 
 ## Version
 1.0.0 - Initial release
+
 1.1.0 - This version (is not backward compatible with 1.0.0)
 
 ## License
