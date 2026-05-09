@@ -515,9 +515,31 @@ else
 fi
 
 
+# 1.5. Install build dependencies needed for git packages
+# BUILD_DEPS=("packaging" "setuptools" "wheel")
+BUILD_DEPS=("packaging")
+echo "Installing build dependencies for git packages..."
+for dep in "${BUILD_DEPS[@]}"; do
+    spec=$(echo "$LOCK_CONTENTS" | grep -E "^$dep==" | head -n1)
+    if [ -n "$spec" ]; then
+        echo "  Installing $dep..."
+        if [ "$VENV_TYPE" = "uv" ]; then
+            uv pip install "$spec"
+        else
+            pip install "$spec"
+        fi
+        if [ $? -ne 0 ]; then
+            echo "WARNING: Failed to install build dependency $dep."
+        fi
+    fi
+done
+
 # 2. Install git+ packages (one by one for resilient error handling)
 mapfile -t GIT_PKGS < <(echo "$LOCK_CONTENTS" | grep -E ' @ git\+' || true)
 FAILED_GIT_PKGS=()
+# Packages that require --no-build-isolation for installation
+# NEED_NO_BUILD_ISOLATION=("sageattention", "ffmpy", "sam-2", "cstr")
+NEED_NO_BUILD_ISOLATION=("sageattention")
 if [ "${#GIT_PKGS[@]}" -gt 0 ]; then
     echo "Installing git+ packages (${#GIT_PKGS[@]} packages)..."
     for pkg_spec in "${GIT_PKGS[@]}"; do
@@ -525,11 +547,33 @@ if [ "${#GIT_PKGS[@]}" -gt 0 ]; then
         pkg_name=$(echo "$pkg_spec" | awk '{print $1}')
         echo "  Installing $pkg_name..."
         
-        if [ "$VENV_TYPE" = "uv" ]; then
-            uv pip install "$pkg_spec" 2>/dev/null
+        # Check if this package needs --no-build-isolation
+        use_no_build_isolation=false
+        for need_pkg in "${NEED_NO_BUILD_ISOLATION[@]}"; do
+            if [ "$pkg_name" = "$need_pkg" ]; then
+                use_no_build_isolation=true
+                break
+            fi
+        done
+        
+        # Build the install command
+        if [ "$use_no_build_isolation" = true ]; then
+            echo "    Using --no-build-isolation for $pkg_name"
+            if [ "$VENV_TYPE" = "uv" ]; then
+                install_cmd="uv pip install --no-build-isolation \"$pkg_spec\""
+            else
+                install_cmd="pip install --no-build-isolation \"$pkg_spec\""
+            fi
         else
-            pip install "$pkg_spec" 2>/dev/null
+            if [ "$VENV_TYPE" = "uv" ]; then
+                install_cmd="uv pip install \"$pkg_spec\""
+            else
+                install_cmd="pip install \"$pkg_spec\""
+            fi
         fi
+        
+        # Execute the install command (show errors for debugging)
+        eval "$install_cmd"
         
         if [ $? -ne 0 ]; then
             # Check if package is already installed
@@ -545,6 +589,7 @@ if [ "${#GIT_PKGS[@]}" -gt 0 ]; then
             else
                 echo ""
                 echo "    ERROR: Failed to install $pkg_name and it's not installed."
+                echo "    Install command was: $install_cmd"
                 read -p "    Continue anyway? [y/N]: " continue_choice
                 if [[ ! "$continue_choice" =~ ^[Yy]$ ]]; then
                     echo "Aborting."
