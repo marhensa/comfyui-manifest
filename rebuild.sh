@@ -805,10 +805,10 @@ if [ -n "$ONNXRUNTIME_GPU_VERSION" ]; then
     # Handle different index sources
     if [ "$ONNXRUNTIME_GPU_INDEX_URL" = "pypi" ]; then
         # Original was from PyPI stable
-        echo "Original installation was from PyPI (stable version)."
+        echo "Installation source: PyPI"
         echo ""
         echo "ONNX Runtime GPU installation options:"
-        echo "  1) Install from PyPI (recommended - matches original)"
+        echo "  1) Install from PyPI (recommended)"
         echo "  2) Enter custom index URL (for nightly/special builds)"
         echo "  3) Skip installation"
         echo ""
@@ -820,7 +820,7 @@ if [ -n "$ONNXRUNTIME_GPU_VERSION" ]; then
                 echo "Installing $ONNXRUNTIME_GPU_VERSION from PyPI..."
                 pip_install "$ONNXRUNTIME_GPU_VERSION" 2>/dev/null
                 if [ $? -ne 0 ]; then
-                    echo "Pinned version not found. Installing latest onnxruntime-gpu..."
+                    echo "Pinned version not found. Installing latest onnxruntime-gpu from PyPI..."
                     pip_install onnxruntime-gpu
                     if [ $? -ne 0 ]; then
                         echo "WARNING: Failed to install onnxruntime-gpu from PyPI."
@@ -839,12 +839,7 @@ if [ -n "$ONNXRUNTIME_GPU_VERSION" ]; then
                 ;;
             2)
                 echo ""
-                echo "Known ONNX Runtime index URLs:"
-                echo "  - CUDA 11: https://aiinfra.pkgs.visualstudio.com/PublicPackages/_packaging/onnxruntime-cuda-11/pypi/simple/"
-                echo "  - CUDA 12: https://aiinfra.pkgs.visualstudio.com/PublicPackages/_packaging/ORT-Nightly/pypi/simple/"
-                echo "  - CUDA 13: https://aiinfra.pkgs.visualstudio.com/PublicPackages/_packaging/ort-cuda-13-nightly/pypi/simple/"
-                echo ""
-                read -p "Enter index URL: " CUSTOM_ONNX_URL
+                read -p "Enter custom index URL: " CUSTOM_ONNX_URL
                 
                 if [ -n "$CUSTOM_ONNX_URL" ]; then
                     USE_PRE_FLAG=""
@@ -879,11 +874,12 @@ if [ -n "$ONNXRUNTIME_GPU_VERSION" ]; then
                 ;;
         esac
     elif [ -n "$ONNXRUNTIME_GPU_INDEX_URL" ] && [[ ! "$ONNXRUNTIME_GPU_INDEX_URL" =~ ^unknown ]]; then
-        # Nightly/special index URL
+        # Manifest specifies a custom index URL
+        echo "Manifest index URL: $ONNXRUNTIME_GPU_INDEX_URL"
         echo "ONNX Runtime GPU installation options:"
-        echo "  1) Use manifest index URL (recommended)"
-        echo "  2) Enter custom index URL"
-        echo "  3) Stable from PyPI (may not have CUDA-specific version)"
+        echo "  1) Install from PyPI (recommended)"
+        echo "  2) Use manifest index URL"
+        echo "  3) Enter custom index URL"
         echo "  4) Skip installation"
         echo ""
         read -p "Choose [1/2/3/4]: " onnx_choice
@@ -891,29 +887,13 @@ if [ -n "$ONNXRUNTIME_GPU_VERSION" ]; then
         case "$onnx_choice" in
             1)
                 echo ""
-                echo "Using index URL from manifest: $ONNXRUNTIME_GPU_INDEX_URL"
-                
-                # Determine if it's a nightly/pre-release build based on URL
-                USE_PRE_FLAG=""
-                if [[ "$ONNXRUNTIME_GPU_INDEX_URL" =~ nightly ]] || [[ "$ONNXRUNTIME_GPU_INDEX_URL" =~ Nightly ]]; then
-                    USE_PRE_FLAG="--pre"
-                fi
-                
-                echo "Attempting pinned version: $ONNXRUNTIME_GPU_VERSION"
-                
-                # Try installing the pinned version first
-                pip_install "$ONNXRUNTIME_GPU_VERSION" $USE_PRE_FLAG --index-url "$ONNXRUNTIME_GPU_INDEX_URL" 2>/dev/null
+                echo "Installing $ONNXRUNTIME_GPU_VERSION from PyPI..."
+                pip_install "$ONNXRUNTIME_GPU_VERSION" 2>/dev/null
                 if [ $? -ne 0 ]; then
-                    echo "Pinned version not found (nightly builds are ephemeral)."
-                    echo "Attempting to install latest onnxruntime-gpu..."
-                    
-                    pip_install onnxruntime-gpu $USE_PRE_FLAG --index-url "$ONNXRUNTIME_GPU_INDEX_URL"
+                    echo "Pinned version not found. Installing latest onnxruntime-gpu from PyPI..."
+                    pip_install onnxruntime-gpu
                     if [ $? -ne 0 ]; then
-                        echo ""
-                        echo "============================================="
-                        echo "WARNING: Failed to install onnxruntime-gpu!"
-                        echo "============================================="
-                        echo ""
+                        echo "WARNING: Failed to install onnxruntime-gpu from PyPI."
                         read -p "Continue anyway? [y/N]: " continue_choice
                         if [[ ! "$continue_choice" =~ ^[Yy]$ ]]; then
                             echo "Aborting."
@@ -929,12 +909,49 @@ if [ -n "$ONNXRUNTIME_GPU_VERSION" ]; then
                 ;;
             2)
                 echo ""
-                echo "Known ONNX Runtime index URLs:"
-                echo "  - CUDA 11: https://aiinfra.pkgs.visualstudio.com/PublicPackages/_packaging/onnxruntime-cuda-11/pypi/simple/"
-                echo "  - CUDA 12: https://aiinfra.pkgs.visualstudio.com/PublicPackages/_packaging/ORT-Nightly/pypi/simple/"
-                echo "  - CUDA 13: https://aiinfra.pkgs.visualstudio.com/PublicPackages/_packaging/ort-cuda-13-nightly/pypi/simple/"
+                echo "Using index URL from manifest: $ONNXRUNTIME_GPU_INDEX_URL"
+                
+                USE_PRE_FLAG=""
+                if [[ "$ONNXRUNTIME_GPU_INDEX_URL" =~ nightly ]] || [[ "$ONNXRUNTIME_GPU_INDEX_URL" =~ Nightly ]]; then
+                    USE_PRE_FLAG="--pre"
+                fi
+                
+                echo "Attempting pinned version: $ONNXRUNTIME_GPU_VERSION"
+                
+                pip_install "$ONNXRUNTIME_GPU_VERSION" $USE_PRE_FLAG --index-url "$ONNXRUNTIME_GPU_INDEX_URL" 2>/dev/null
+                if [ $? -ne 0 ]; then
+                    echo "Pinned version not found on manifest index URL."
+                    echo "Attempting to install latest onnxruntime-gpu from manifest index URL..."
+                    
+                    pip_install onnxruntime-gpu $USE_PRE_FLAG --index-url "$ONNXRUNTIME_GPU_INDEX_URL"
+                    if [ $? -ne 0 ]; then
+                        echo "Failed to install from manifest index URL. Falling back to PyPI..."
+                        pip_install onnxruntime-gpu
+                        if [ $? -ne 0 ]; then
+                            echo ""
+                            echo "============================================="
+                            echo "WARNING: Failed to install onnxruntime-gpu!"
+                            echo "============================================="
+                            echo ""
+                            read -p "Continue anyway? [y/N]: " continue_choice
+                            if [[ ! "$continue_choice" =~ ^[Yy]$ ]]; then
+                                echo "Aborting."
+                                deactivate
+                                exit 1
+                            fi
+                        else
+                            echo "ONNX Runtime GPU installed successfully from PyPI."
+                        fi
+                    else
+                        echo "ONNX Runtime GPU installed successfully."
+                    fi
+                else
+                    echo "ONNX Runtime GPU installed successfully."
+                fi
+                ;;
+            3)
                 echo ""
-                read -p "Enter index URL: " CUSTOM_ONNX_URL
+                read -p "Enter custom index URL: " CUSTOM_ONNX_URL
                 
                 if [ -n "$CUSTOM_ONNX_URL" ]; then
                     USE_PRE_FLAG=""
@@ -949,7 +966,6 @@ if [ -n "$ONNXRUNTIME_GPU_VERSION" ]; then
                     
                     echo "Attempting pinned version: $ONNXRUNTIME_GPU_VERSION"
                     
-                    # Try pinned version first
                     pip_install "$ONNXRUNTIME_GPU_VERSION" $USE_PRE_FLAG --index-url "$CUSTOM_ONNX_URL" 2>/dev/null
                     if [ $? -ne 0 ]; then
                         echo "Pinned version not found. Attempting latest onnxruntime-gpu..."
@@ -971,23 +987,6 @@ if [ -n "$ONNXRUNTIME_GPU_VERSION" ]; then
                     fi
                 else
                     echo "No URL provided. Skipping ONNX Runtime GPU installation."
-                fi
-                ;;
-            3)
-                echo ""
-                echo "NOTE: PyPI stable version may not support your CUDA version."
-                echo "Installing stable onnxruntime-gpu from PyPI..."
-                pip_install onnxruntime-gpu
-                if [ $? -ne 0 ]; then
-                    echo "WARNING: Failed to install onnxruntime-gpu from PyPI."
-                    read -p "Continue anyway? [y/N]: " continue_choice
-                    if [[ ! "$continue_choice" =~ ^[Yy]$ ]]; then
-                        echo "Aborting."
-                        deactivate
-                        exit 1
-                    fi
-                else
-                    echo "ONNX Runtime GPU (stable) installed successfully."
                 fi
                 ;;
             4)

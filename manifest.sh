@@ -804,34 +804,9 @@ else
     if [ -n "$ONNXRUNTIME_GPU_VERSION" ]; then
         echo "ONNXRUNTIME_GPU: $ONNXRUNTIME_GPU_VERSION" >> "$MANIFEST_PATH"
         
-        # Detect if it's a nightly/dev version or stable from PyPI
-        if [[ "$ONNXRUNTIME_GPU_VERSION" =~ \.dev ]]; then
-            # Nightly version - detect appropriate index URL based on CUDA version
-            echo "Detected nightly/dev version of onnxruntime-gpu"
-            if [ -n "$PYTORCH_TAG" ]; then
-                CUDA_MAJOR=$(echo "$PYTORCH_TAG" | sed 's/cu//' | cut -c1-2)
-                case "$CUDA_MAJOR" in
-                    11)
-                        DETECTED_ONNX_INDEX="https://aiinfra.pkgs.visualstudio.com/PublicPackages/_packaging/onnxruntime-cuda-11/pypi/simple/"
-                        ;;
-                    12)
-                        DETECTED_ONNX_INDEX="https://aiinfra.pkgs.visualstudio.com/PublicPackages/_packaging/ORT-Nightly/pypi/simple/"
-                        ;;
-                    13)
-                        DETECTED_ONNX_INDEX="https://aiinfra.pkgs.visualstudio.com/PublicPackages/_packaging/ort-cuda-13-nightly/pypi/simple/"
-                        ;;
-                    *)
-                        DETECTED_ONNX_INDEX="unknown-cuda-version"
-                        ;;
-                esac
-            else
-                DETECTED_ONNX_INDEX="unknown-no-cuda"
-            fi
-        else
-            # Stable version - installed from PyPI
-            echo "Detected stable version of onnxruntime-gpu (from PyPI)"
-            DETECTED_ONNX_INDEX="pypi"
-        fi
+        # Use PyPI as standard primary index for onnxruntime-gpu
+        echo "Detected onnxruntime-gpu (using PyPI index)"
+        DETECTED_ONNX_INDEX="pypi"
         
         echo "ONNXRUNTIME_GPU_INDEX_URL: $DETECTED_ONNX_INDEX" >> "$MANIFEST_PATH"
         echo "Captured onnxruntime-gpu version: $ONNXRUNTIME_GPU_VERSION"

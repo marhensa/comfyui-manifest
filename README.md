@@ -87,10 +87,9 @@ The script will:
    - Install local wheel packages (prompts for alternative URL/path if file missing)
    - Install remaining packages (bulk first, per-package fallback on failure)
 5. Clone all custom nodes at their pinned commits
-6. Install ONNX Runtime GPU with smart source detection:
-   - Nightly: Uses manifest index URL
-   - Stable: Uses PyPI
-   - Option to enter custom index URL if needed
+6. Install ONNX Runtime GPU:
+   - Primary: Uses official PyPI package index
+   - Option to use custom index URL or manifest URL if needed
 7. Run post-rebuild verification (`uv pip check`)
 8. Cleanup partial installation on failure (optional)
 
@@ -103,7 +102,7 @@ Human-readable manifest containing:
 - `PYTORCH_IS_NIGHTLY` flag for nightly builds
 - ComfyUI core repo URL and commit hash
 - All custom nodes with their repo URLs and commit hashes
-- ONNX Runtime GPU version and index URL (nightly index or `pypi`)
+- ONNX Runtime GPU version and index URL (`pypi` or custom index)
 
 ### output_packages.txt
 A clean pip/uv compatible lock file with:
